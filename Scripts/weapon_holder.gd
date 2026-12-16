@@ -4,6 +4,9 @@ extends Node3D
 ## Presents the viewmodel from the player motor's locomotion state, landing
 ## recovery and slide pose. All tuning comes from the shared PlayerPreset.
 
+## Emitted once per equip when the raise settles enough to allow fire.
+signal equip_ready
+
 @export var player: PlayerMovement
 @export var weapon_manager: WeaponManager
 @export var camera_holder_path: NodePath = ^"Camera holder"
@@ -24,7 +27,9 @@ var _last_pitch := 0.0
 var _sway_position := Vector3.ZERO
 var _sway_rotation := Vector3.ZERO
 var _equip_amount := 0.0
+var _equip_ready_emitted := true
 var _empty_amount := 0.0
+var _weapon_reloading := false
 
 
 func _ready() -> void:
@@ -39,6 +44,10 @@ func _ready() -> void:
 			_last_pitch = _camera_holder.rotation.x
 	else:
 		_preset = PlayerPreset.new()
+	if _weapon_manager != null:
+		_weapon_manager.weapon_changed.connect(_on_weapon_changed)
+		_weapon_manager.reload_started.connect(_on_reload_started)
+		_weapon_manager.reload_finished.connect(_on_reload_finished)
 
 
 func _process(delta: float) -> void:
@@ -99,28 +108,33 @@ func _process(delta: float) -> void:
 ## Starts the procedural raise when a new weapon is equipped.
 func play_equip() -> void:
 	_equip_amount = 1.0
-
-
-func is_equip_fire_ready() -> bool:
-	return _equip_amount <= _preset.equip_fire_threshold
+	_equip_ready_emitted = false
 
 
 func _update_equip_pose(delta: float) -> void:
 	_equip_amount = move_toward(_equip_amount, 0.0, _preset.equip_speed * delta)
+	if not _equip_ready_emitted and _equip_amount <= _preset.equip_fire_threshold:
+		_equip_ready_emitted = true
+		equip_ready.emit()
 
 
 func _update_empty_pose(delta: float) -> void:
-	var target := 1.0 if _active_weapon_reloading() else 0.0
+	var target := 1.0 if _weapon_reloading else 0.0
 	_empty_amount = move_toward(
 		_empty_amount, target, _preset.empty_blend_speed * delta
 	)
 
 
-func _active_weapon_reloading() -> bool:
-	if _weapon_manager == null:
-		return false
-	var weapon := _weapon_manager.active_weapon
-	return weapon != null and weapon.is_reloading
+func _on_weapon_changed(weapon: Weapon) -> void:
+	_weapon_reloading = weapon != null and weapon.is_reloading
+
+
+func _on_reload_started(_duration: float) -> void:
+	_weapon_reloading = true
+
+
+func _on_reload_finished() -> void:
+	_weapon_reloading = false
 
 
 ## Turns the per-frame look rotation into a lagging viewmodel sway.
