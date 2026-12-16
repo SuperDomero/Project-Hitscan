@@ -19,12 +19,17 @@ const WARMUP := 400
 
 var _level: Node
 var _player: PlayerMovement
+var _source: ScriptedPlayerInputSource
 var _holder: WeaponHolder
 var _manager: WeaponManager
 var _weapon: Weapon
 var _look: Node3D
+var _camera: PlayerCamera
 var _recoil: CameraRecoil
 var _speed_fx: Node
+var _sounds: PlayerSounds
+var _motor: PlayerMotor
+var _motor_snapshot := PlayerInputSnapshot.new()
 var _rows: Array[Dictionary] = []
 
 var _overhead_delta := 0.0
@@ -41,17 +46,21 @@ func _run() -> void:
 	GlobalSettings.pointer_locked = true
 
 	_level = LEVEL_SCENE.instantiate()
+	_player = _level.get_node("Player") as PlayerMovement
+	_source = ScriptedPlayerInputSource.new()
+	_player.input_source = _source
 	root.add_child(_level)
 	for _i in 30:
 		await process_frame
 
-	_player = _level.get_node("Player") as PlayerMovement
 	_holder = _player.get_node("GunViewport/WeaponHolder") as WeaponHolder
 	_manager = _holder.get_node("WeaponManager") as WeaponManager
 	_weapon = _manager.active_weapon as Weapon
 	_look = _player.get_node("Camera holder") as Node3D
+	_camera = _player.get_node("Camera holder/PlayerCamera") as PlayerCamera
 	_recoil = _player.get_node("Camera holder/RecoilPivot") as CameraRecoil
 	_speed_fx = _player.get_node("Camera holder/Speed lines") as Node
+	_sounds = _player.get_node("PlayerSounds") as PlayerSounds
 
 	if _player == null or _holder == null or _manager == null or _weapon == null:
 		print("PROFILE ERROR: could not resolve player nodes.")
@@ -68,7 +77,7 @@ func _run() -> void:
 	_release_input()
 	await _report_frame_window("idle (no input)", 60, false)
 	await _report_frame_window("walking, jumping, sliding, firing", 120, true)
-	_pin_state()
+	await _pin_state()
 	_run_microbenchmarks()
 	_report()
 
@@ -107,20 +116,14 @@ func _report_frame_window(label: String, frames: int, drive: bool) -> void:
 ## call sees the same branch of every mechanic.
 func _pin_state() -> void:
 	Engine.max_fps = 0
-	Input.action_press("w")
-	for _i in 3:
-		await process_frame
-	_player.velocity = Vector3(0.0, 0.0, -_player.walk_speed)
-	_player._sliding = false
-	_player._slide_pose = 0.0
-	_player._slide_time_left = 0.0
-	_player._bunny_hop_fov_kick = 0.0
-	_player._landing_kick = 0.0
-	_player._landing_kick_velocity = 0.0
+	_source.reset()
+	_source.move = Vector2(0.0, 1.0)
+	for _i in 30:
+		await physics_frame
+	await process_frame
 
-	_holder._walk_state = WeaponHolder.WalkState.walking
-	_holder._equip_amount = 0.0
-	_holder._empty_amount = 0.0
+	_holder.play_equip()
+	_holder._process(1.0)
 	_manager.state = WeaponManager.State.READY
 
 	_weapon.ammo = _weapon.clip_size
@@ -128,9 +131,11 @@ func _pin_state() -> void:
 	_weapon.reload_elapsed = 0.0
 
 	_recoil.kick(1.0, 0.5, 10.0)
-	var sounds := _weapon.get_node_or_null("WeaponSounds") as WeaponSounds
-	if sounds != null:
-		_player._sounds._sound_fade = 1.0
+
+	_motor = PlayerMotor.new(_player.preset)
+	_motor.body_basis = Basis.IDENTITY
+	_motor.sync_body(Vector3(0.0, 0.0, -_player.preset.walk_speed), true)
+	_motor_snapshot.move = Vector2(0.0, 1.0)
 
 
 func _run_microbenchmarks() -> void:
@@ -138,44 +143,44 @@ func _run_microbenchmarks() -> void:
 	_overhead_plain = _time_callable(Callable(self, "_noop"), ITERATIONS)
 	_overhead_delta = _time_callable(Callable(self, "_noop_delta").bind(0.0), ITERATIONS)
 
-	# --- PlayerMovement: every sub-step of _physics_process except the engine's
-	# move_and_slide(), which is not a script cost. ---
+	# --- PlayerMotor: the movement step and body sync phases. ---
+	var motor_total := 0.0
+	motor_total += _record(
+		"PlayerMotor.step",
+		Callable(_motor, "step").bind(1.0 / 60.0, _motor_snapshot, Callable(self, "_can_stand_true")),
+		_overhead_delta
+	)
+	motor_total += _record(
+		"PlayerMotor.sync_body",
+		Callable(_motor, "sync_body").bind(Vector3(0.0, 0.0, -_player.preset.walk_speed), true),
+		_overhead_delta
+	)
+	_add_summary("PlayerMotor (step + sync_body)", motor_total)
+
+	# --- PlayerMovement: the body adapter pieces. ---
 	var movement_parts: Array[Dictionary] = [
-		{"label": "PlayerMovement._update_input", "fn": Callable(_player, "_update_input"), "plain": true},
-		{"label": "PlayerMovement._update_jump_buffer", "fn": Callable(_player, "_update_jump_buffer").bind(0.0)},
-		{"label": "PlayerMovement._update_slide", "fn": Callable(_player, "_update_slide").bind(0.0)},
-		{"label": "PlayerMovement._apply_horizontal_movement", "fn": Callable(_player, "_apply_horizontal_movement").bind(0.0)},
-		{"label": "PlayerMovement._apply_vertical_movement", "fn": Callable(_player, "_apply_vertical_movement").bind(0.0)},
-		{"label": "PlayerMovement._update_slide_pose", "fn": Callable(_player, "_update_slide_pose").bind(0.0)},
-		{"label": "PlayerMovement._update_slide_camera", "fn": Callable(_player, "_update_slide_camera").bind(0.0)},
-		{"label": "PlayerMovement._update_slide_audio", "fn": Callable(_player, "_update_slide_audio").bind(0.0)},
+		{"label": "PlayerMovement._apply_pose_geometry", "fn": Callable(_player, "_apply_pose_geometry").bind(_player.slide_pose)},
 		{"label": "PlayerMovement._push_rigid_bodies", "fn": Callable(_player, "_push_rigid_bodies").bind(Vector3.ZERO)},
-		{"label": "PlayerMovement._update_landing", "fn": Callable(_player, "_update_landing"), "plain": true},
-		{"label": "PlayerMovement._update_landing_camera", "fn": Callable(_player, "_update_landing_camera").bind(0.0)},
-		{"label": "PlayerMovement._apply_camera_roll", "fn": Callable(_player, "_apply_camera_roll"), "plain": true},
-		{"label": "PlayerMovement._log_inputs", "fn": Callable(_player, "_log_inputs").bind(0.0)},
+		{"label": "PlayerMovement._keep_momentum_through_light_bodies", "fn": Callable(_player, "_keep_momentum_through_light_bodies").bind(Vector3.ZERO)},
 	]
 	var movement_total := 0.0
 	for part in movement_parts:
-		var overhead := _overhead_plain if part.get("plain", false) else _overhead_delta
-		var cost := _record(part.label, part.fn, overhead)
-		movement_total += cost
-	_add_summary("PlayerMovement (physics step, excl. move_and_slide)", movement_total)
+		movement_total += _record(part.label, part.fn, _overhead_delta)
+	_add_summary("PlayerMovement (body adapter pieces)", movement_total)
 
 	# --- Other per-frame mechanics ---
+	_record("PlayerCamera._physics_process", Callable(_camera, "_physics_process").bind(0.0), _overhead_delta)
 	_record("PlayerLook._process (mouse aim)", Callable(_look, "_process").bind(0.0), _overhead_delta)
 	_record("CameraRecoil._process (active kick)", Callable(_recoil, "_process").bind(0.0), _overhead_delta)
 	_record("SpeedLineParticles._process", Callable(_speed_fx, "_process").bind(0.0), _overhead_delta)
 	_record("WeaponHolder._process (pose)", Callable(_holder, "_process").bind(0.0), _overhead_delta)
-	_record("WeaponHolder._physics_process (state)", Callable(_holder, "_physics_process").bind(0.0), _overhead_delta)
 	_record("WeaponManager._process (input)", Callable(_manager, "_process").bind(0.0), _overhead_delta)
 	_record("Weapon._process (fire timer)", Callable(_weapon, "_process").bind(0.0), _overhead_delta)
 
-	var sounds := _weapon.get_node_or_null("WeaponSounds") as WeaponSounds
-	if sounds != null:
+	if _sounds != null:
 		_record(
 			"PlayerSounds.update_slide_audio",
-			Callable(_player._sounds, "update_slide_audio").bind(0.0, true, 7.3),
+			Callable(_sounds, "update_slide_audio").bind(0.0),
 			_overhead_delta
 		)
 
@@ -186,13 +191,15 @@ func _run_microbenchmarks() -> void:
 		_overhead_plain,
 		400
 	)
-	if sounds != null:
-		_record(
-			"WeaponSounds.play_fire (per shot)",
-			Callable(sounds, "play_fire"),
-			_overhead_plain,
-			400
-		)
+	if _sounds != null:
+		var weapon_sounds := _weapon.get_node_or_null("WeaponSounds") as WeaponSounds
+		if weapon_sounds != null:
+			_record(
+				"WeaponSounds.play_fire (per shot)",
+				Callable(weapon_sounds, "play_fire"),
+				_overhead_plain,
+				400
+			)
 	if _weapon._muzzle_flash != null:
 		_record(
 			"MuzzleFlash.play (per shot)",
@@ -212,7 +219,7 @@ func _record(
 
 
 func _add_summary(label: String, us: float) -> void:
-	_rows.append({"label": label, "us": us})
+	_rows.append({"label": label, "us": us, "summary": true})
 
 
 func _time_callable(fn: Callable, iterations: int) -> float:
@@ -235,7 +242,7 @@ func _report() -> void:
 	print("mechanic                                     time        % of scripted frame")
 	print("-------------------------------------------- ----------- --------------------")
 	for row in _rows:
-		if row.label.begins_with("PlayerMovement (physics step"):
+		if row.get("summary", false):
 			continue
 		total += row.us
 	for row in _rows:
@@ -263,21 +270,23 @@ func _noop_delta(_delta: float) -> void:
 	pass
 
 
+func _can_stand_true() -> bool:
+	return true
+
+
 func _release_input() -> void:
 	for action in ["w", "a", "s", "d", "space", "lShift", "lControl", "fire"]:
 		Input.action_release(action)
+	if _source != null:
+		_source.reset()
 
 
 func _drive_input(frame: int) -> void:
-	Input.action_press("w")
+	_source.move = Vector2(0.0, 1.0)
 	if frame % 60 == 0:
-		Input.action_press("space")
-	else:
-		Input.action_release("space")
-	if frame % 90 >= 40 and frame % 90 < 60:
-		Input.action_press("lShift")
-	else:
-		Input.action_release("lShift")
+		_source.press_jump()
+	if frame % 90 == 40:
+		_source.press_slide()
 	if frame % 12 == 0:
 		Input.action_press("fire")
 	else:

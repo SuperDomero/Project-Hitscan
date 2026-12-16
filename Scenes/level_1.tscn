@@ -4,7 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://bw4dk5tdu6gk" path="res://Scenes/player.tscn" id="2_8ffim"]
 [ext_resource type="RDShaderFile" uid="uid://dbt0noaywafgs" path="res://addons/godot-motion-blur/guertin/shader_stages/guertin_sphynx_blur.glsl" id="2_uy8f0"]
 [ext_resource type="RDShaderFile" uid="uid://bn88jkvr17x4j" path="res://addons/godot-motion-blur/guertin/shader_stages/guertin_neighbor_max.glsl" id="3_6r07y"]
-[ext_resource type="Script" uid="uid://o8m1svubbjme" path="res://Scripts/PlayerMovement.gd" id="3_xfk5q"]
+[ext_resource type="Resource" path="res://Presets/player_level_1.tres" id="3_plvl"]
 [ext_resource type="RDShaderFile" uid="uid://i6rnwhmss334" path="res://addons/godot-motion-blur/guertin/shader_stages/guertin_overlay.glsl" id="4_6ioyp"]
 [ext_resource type="Material" uid="uid://c5pnyg3g1bdbe" path="res://Materials/green.tres" id="4_7p6j4"]
 [ext_resource type="RDShaderFile" uid="uid://bxoh2vy6m4s83" path="res://addons/godot-motion-blur/pre_blur_processing/shader_stages/pre_blur_processor.glsl" id="5_oovug"]
@@ -54,13 +54,7 @@ compositor = SubResource("Compositor_gymyn")
 [node name="Player" parent="." unique_id=1002749477 instance=ExtResource("2_8ffim")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 platform_on_leave = 2
-script = ExtResource("3_xfk5q")
-slide_steer_speed = 20.0
-bunny_hop_camera_fov_kick = 10.0
-push_ignore_mass = 1.0
-slide_capsule_height = 0.3
-slide_camera_roll_degrees = 15.0
-landing_camera_kick_damping = 12.0
+preset = ExtResource("3_plvl")
 
 [node name="Level" type="Node3D" parent="." unique_id=552282595]
 

@@ -151,6 +151,9 @@ duplicate their rules.
 **Rule:** no `if weapon == ...` logic. If a weapon needs different behavior,
 express it as data or a component.
 
+Per-weapon tuning stays on each weapon; shared player rig tuning (movement,
+camera, viewmodel, audio, speed FX) is separate player preset data.
+
 ---
 
 ## 11. Keep components single-purpose

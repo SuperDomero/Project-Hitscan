@@ -1,40 +1,18 @@
 extends GPUParticles3D
 
-@export var player_path: NodePath = ^"../.."
-## Velocity below this keeps the previous spawn orientation.
-@export var min_velocity: float = 0.1
+## Speed-line effect driven by the player's velocity and landing recovery.
 
-@export_group("Amount")
-## Speed at which particles start being emitted.
-@export var min_speed: float = 8.0
-## Speed at which the full amount is emitted.
-@export var max_speed: float = 16.0
-## Highest fraction of the emitter's amount that can be active.
-@export var max_amount_ratio: float = 1.0
-## How quickly the amount follows the speed.
-@export var fade_speed: float = 6.0
+@export var player: PlayerMovement
+@export var camera_holder: Node3D
 
-@export_group("Spawn Offset")
-## Spawn distance ahead of the camera at full speed, in metres. Negative values
-## push the spawn box further ahead.
-@export var spawn_offset_at_max_speed: float = -3.5
+@onready var _player: PlayerMovement = player
 
-@export_group("Landing")
-## Horizontal speed above which a touchdown locks the particles off until the
-## player slows back down to walk speed. Zero uses the player's walk speed.
-@export var landing_speed_threshold: float = 0.0
-
-@export var camera_holder_path: NodePath = ^"Camera holder"
-
-@onready var _player: PlayerMovement = get_node_or_null(player_path) as PlayerMovement
-
-var _camera_holder: Node3D = null
+var _preset: PlayerPreset
 var _particle_material: ParticleProcessMaterial = null
 var _base_spawn_offset := 0.0
 var _speed_ratio := 0.0
 var _amount_ratio := 0.0
 var _landing_lock := false
-var _was_on_floor := true
 
 
 func _ready() -> void:
@@ -42,8 +20,7 @@ func _ready() -> void:
 	_particle_material = process_material as ParticleProcessMaterial
 	if _particle_material != null:
 		_base_spawn_offset = _particle_material.emission_shape_offset.z
-	if _player != null:
-		_camera_holder = _player.get_node_or_null(camera_holder_path) as Node3D
+	_preset = _player.preset if _player != null else PlayerPreset.new()
 	_update_orientation()
 	amount_ratio = 0.0
 
@@ -54,29 +31,18 @@ func _process(delta: float) -> void:
 	_update_speed(delta)
 
 
-## Locks the particles off on a fast touchdown and releases them once the player
-## has slowed back down to walk speed.
+## Locks the particles off while the player recovers from a fast landing and
+## releases them once the player has slowed back down to walk speed.
 func _update_landing() -> void:
 	if _player == null:
 		return
 
-	var horizontal_speed := _horizontal_speed()
-	var on_floor := _player.is_on_floor()
-	var threshold := landing_speed_threshold
-	if threshold <= 0.0:
-		threshold = _player.walk_speed
-
+	var recovering := _player.is_recovering_from_landing()
 	var was_locked := _landing_lock
-	if on_floor and not _was_on_floor and horizontal_speed > threshold:
-		_landing_lock = true
-	elif _landing_lock and horizontal_speed <= _player.walk_speed:
-		_landing_lock = false
-
+	_landing_lock = recovering
 	if _landing_lock and not was_locked:
 		emitting = false
 		restart()
-
-	_was_on_floor = on_floor
 	emitting = not _landing_lock
 
 
@@ -88,25 +54,39 @@ func _update_speed(delta: float) -> void:
 
 	var speed := _player.velocity.length()
 	var target_ratio := 0.0
-	if max_speed > min_speed:
-		target_ratio = clampf(inverse_lerp(min_speed, max_speed, speed), 0.0, 1.0)
-	elif speed >= max_speed:
+	if _preset.speed_fx_max_speed > _preset.speed_fx_min_speed:
+		target_ratio = clampf(
+			inverse_lerp(
+				_preset.speed_fx_min_speed, _preset.speed_fx_max_speed, speed
+			),
+			0.0,
+			1.0
+		)
+	elif speed >= _preset.speed_fx_max_speed:
 		target_ratio = 1.0
 	if _landing_lock:
 		target_ratio = 0.0
 
-	var fade := 1.0 - exp(-fade_speed * delta)
+	var fade := 1.0 - exp(-_preset.speed_fx_fade_speed * delta)
 	_speed_ratio = lerpf(_speed_ratio, target_ratio, fade)
-	_amount_ratio = lerpf(_amount_ratio, target_ratio * max_amount_ratio, fade)
+	_amount_ratio = lerpf(
+		_amount_ratio,
+		target_ratio * _preset.speed_fx_max_amount_ratio,
+		fade
+	)
 	amount_ratio = _amount_ratio
 
 	if _particle_material != null:
-		var distance := -lerpf(_base_spawn_offset, spawn_offset_at_max_speed, _speed_ratio)
+		var distance := -lerpf(
+			_base_spawn_offset,
+			_preset.speed_fx_spawn_offset_at_max_speed,
+			_speed_ratio
+		)
 		var target := global_position
-		if _camera_holder != null:
+		if camera_holder != null:
 			target = (
-				_camera_holder.global_position
-				+ _camera_holder.global_basis * Vector3(0.0, 0.0, -distance)
+				camera_holder.global_position
+				+ camera_holder.global_basis * Vector3(0.0, 0.0, -distance)
 			)
 		else:
 			target -= global_basis.z * distance
@@ -121,7 +101,7 @@ func _update_orientation() -> void:
 		return
 
 	var velocity := _player.velocity
-	if velocity.length() < min_velocity:
+	if velocity.length() < _preset.speed_fx_min_velocity:
 		return
 
 	var direction := velocity.normalized()
@@ -129,7 +109,3 @@ func _update_orientation() -> void:
 	if absf(direction.dot(up)) > 0.99:
 		up = Vector3.BACK
 	global_basis = Basis.looking_at(direction, up)
-
-
-func _horizontal_speed() -> float:
-	return Vector3(_player.velocity.x, 0.0, _player.velocity.z).length()
