@@ -32,6 +32,7 @@ func _run() -> void:
 	await _test_instant_reload()
 	await _test_switch_during_shot()
 	await _test_equip_blocks_fire()
+	await _test_equip_ready_ignores_pointer_lock()
 	await _test_semi_auto_input()
 
 	await process_frame
@@ -510,24 +511,50 @@ func _test_switch_during_shot() -> void:
 
 
 func _test_equip_blocks_fire() -> void:
-	var fixture := await _new_fixture()
-	var weapon := fixture.manager.active_weapon as Weapon
-	_prepare_weapon(weapon)
-	fixture.holder.play_equip()
-	fixture.manager.state = WeaponManager.State.SWITCHING
+	var fixture := await _new_fixture(2)
+	_prepare_weapon(fixture.manager.active_weapon as Weapon)
+	var equip_ready_count := [0]
+	fixture.holder.equip_ready.connect(func() -> void: equip_ready_count[0] += 1)
 
-	_check(not fixture.holder.is_equip_fire_ready(), "the equip pose starts locked")
+	_check(fixture.manager.switch_to(1), "switching starts the equip raise")
+	_check(
+		fixture.manager.state == WeaponManager.State.SWITCHING,
+		"the manager is switching during the equip raise"
+	)
 	_check(not fixture.manager.try_fire(), "fire is blocked during the equip raise")
 
 	fixture.holder._process(0.25)
-	_check(not fixture.holder.is_equip_fire_ready(), "the equip pose is still above threshold")
+	_check(equip_ready_count[0] == 0, "the equip pose is still above threshold")
+	_check(
+		fixture.manager.state == WeaponManager.State.SWITCHING,
+		"the manager stays switching until the pose settles"
+	)
 	fixture.holder._process(0.05)
-	_check(fixture.holder.is_equip_fire_ready(), "the equip pose settles below threshold")
+	_check(equip_ready_count[0] == 1, "equip_ready fires once when the pose settles")
+	_check(
+		fixture.manager.state == WeaponManager.State.READY,
+		"equip_ready unlocks the manager"
+	)
+	fixture.holder._process(0.05)
+	_check(equip_ready_count[0] == 1, "equip_ready does not repeat while idle")
 
-	fixture.manager._process(0.0)
-	_check(fixture.manager.state == WeaponManager.State.READY, "the manager unlocks after equip")
+	var weapon := fixture.manager.active_weapon as Weapon
 	_check(fixture.manager.try_fire(), "fire works after the equip animation")
+	_check(weapon.is_active, "the equipped weapon is active")
 
+	_free_fixture(fixture)
+
+
+func _test_equip_ready_ignores_pointer_lock() -> void:
+	var fixture := await _new_fixture(2)
+	_check(fixture.manager.switch_to(1), "switching starts while pointer is locked")
+	GlobalSettings.set_pointer_locked(false)
+	fixture.holder._process(0.3)
+	_check(
+		fixture.manager.state == WeaponManager.State.READY,
+		"equip_ready unlocks the manager while the pointer is unlocked"
+	)
+	GlobalSettings.set_pointer_locked(true)
 	_free_fixture(fixture)
 
 
@@ -609,6 +636,7 @@ func _new_fixture(weapon_count := 1, with_floor := false) -> Dictionary:
 
 	manager.state = WeaponManager.State.READY
 	holder._equip_amount = 0.0
+	holder._equip_ready_emitted = true
 	holder._empty_amount = 0.0
 	return {
 		"player": player,

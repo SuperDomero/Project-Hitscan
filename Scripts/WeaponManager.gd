@@ -40,6 +40,8 @@ var _current_index := -1
 
 func _ready() -> void:
 	process_priority = 1
+	if _holder != null:
+		_holder.equip_ready.connect(_on_equip_ready)
 	if _player == null:
 		push_warning("%s has no PlayerMovement; fire context is unrestricted." % name)
 	_setup_weapons.call_deferred()
@@ -57,7 +59,6 @@ func _process(_delta: float) -> void:
 	if not GlobalSettings.pointer_locked:
 		return
 
-	_update_switch_state()
 	if Input.is_action_just_pressed(ACTION_FIRE):
 		try_fire()
 	_update_switch_input()
@@ -134,17 +135,17 @@ func _equip_weapon(index: int, force := false) -> bool:
 	weapon.equip()
 	if _holder != null:
 		_holder.play_equip()
+		state = State.SWITCHING
+	else:
+		state = State.READY
 
-	state = State.SWITCHING
 	weapon_changed.emit(weapon)
 	ammo_changed.emit(weapon.ammo, weapon.clip_size)
 	return true
 
 
-func _update_switch_state() -> void:
-	if state != State.SWITCHING:
-		return
-	if _holder == null or _holder.is_equip_fire_ready():
+func _on_equip_ready() -> void:
+	if state == State.SWITCHING:
 		state = State.READY
 
 
