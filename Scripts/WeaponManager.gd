@@ -19,7 +19,8 @@ const ACTION_PREV := &"weapon_prev"
 const WEAPON_SLOT_ACTIONS: Array[StringName] = [&"weapon_1", &"weapon_2"]
 
 @export var weapon_scenes: Array[PackedScene] = []
-@export var weapon_holder_path: NodePath = ^".."
+@export var player: PlayerMovement
+@export var weapon_holder: WeaponHolder
 @export var start_weapon_index: int = 0
 
 var state := State.READY
@@ -30,9 +31,8 @@ var active_weapon: Weapon:
 			return null
 		return _weapons[_current_index]
 
-@onready var _holder: WeaponHolder = get_node_or_null(
-	weapon_holder_path
-) as WeaponHolder
+@onready var _holder: WeaponHolder = weapon_holder
+@onready var _player: PlayerMovement = player
 
 var _weapons: Array[Weapon] = []
 var _current_index := -1
@@ -40,6 +40,8 @@ var _current_index := -1
 
 func _ready() -> void:
 	process_priority = 1
+	if _player == null:
+		push_warning("%s has no PlayerMovement; fire context is unrestricted." % name)
 	_setup_weapons.call_deferred()
 
 
@@ -65,7 +67,7 @@ func _process(_delta: float) -> void:
 func try_fire() -> bool:
 	if state != State.READY:
 		return false
-	if _holder != null and not _holder.is_fire_allowed():
+	if _player != null and not _player.is_fire_allowed():
 		return false
 	var weapon := active_weapon
 	return weapon != null and weapon.try_fire()

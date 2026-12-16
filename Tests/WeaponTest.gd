@@ -2,7 +2,6 @@ extends SceneTree
 
 const PLAYER_SCENE := preload("res://Scenes/player.tscn")
 const PISTOL_SCENE := preload("res://Scenes/pistol.tscn")
-const PLAYER_MOVEMENT := preload("res://Scripts/PlayerMovement.gd")
 
 var _checks := 0
 var _failures := 0
@@ -204,25 +203,44 @@ func _test_camera_recoil() -> void:
 
 
 func _test_fire_blocked_while_sliding_or_landing() -> void:
-	var fixture := await _new_fixture()
-	var weapon := fixture.manager.active_weapon as Weapon
-	var holder := fixture.holder as WeaponHolder
+	var fixture := await _new_fixture(1, true)
+	var player := fixture.player as PlayerMovement
+	var manager := fixture.manager as WeaponManager
+	var weapon := manager.active_weapon as Weapon
+	var source := fixture.source as ScriptedPlayerInputSource
 	_prepare_weapon(weapon)
 	_reset_signal_counters(weapon)
 
 	var starting_ammo: int = weapon.ammo
-	holder._walk_state = WeaponHolder.WalkState.sliding
-	_check(not fixture.manager.try_fire(), "fire is blocked while sliding")
+	source.move = Vector2(0.0, 1.0)
+	await _wait_physics_frames(20)
+	source.press_slide()
+	await _wait_physics_frames(2)
+	_check(player.is_sliding(), "a scripted slide press starts sliding on the floor")
+	_check(not player.is_fire_allowed(), "the player fire gate blocks while sliding")
+	_check(not manager.try_fire(), "fire is blocked while sliding")
 	_check(weapon.ammo == starting_ammo, "a blocked slide shot keeps the clip")
 	_check(_fired_count == 0, "a blocked slide shot emits no fired signal")
 
-	holder._walk_state = WeaponHolder.WalkState.landing
-	_check(not fixture.manager.try_fire(), "fire is blocked while landing")
+	source.press_jump()
+	await _wait_physics_frames(1)
+	for _frame in 120:
+		await physics_frame
+		if player.is_on_floor() and player.is_recovering_from_landing():
+			break
+	_check(player.is_recovering_from_landing(), "a fast touchdown starts landing recovery")
+	_check(not player.is_fire_allowed(), "the player fire gate blocks while landing")
+	_check(not manager.try_fire(), "fire is blocked while landing")
 	_check(weapon.ammo == starting_ammo, "a blocked landing shot keeps the clip")
 	_check(_fired_count == 0, "a blocked landing shot emits no fired signal")
 
-	holder._walk_state = WeaponHolder.WalkState.idle
-	_check(fixture.manager.try_fire(), "fire works again once the slide and landing end")
+	source.move = Vector2.ZERO
+	for _frame in 240:
+		if not player.is_recovering_from_landing():
+			break
+		await physics_frame
+	_check(player.is_fire_allowed(), "fire works again once the slide and landing end")
+	_check(manager.try_fire(), "the manager allows fire after the player gate opens")
 	_check(weapon.ammo == starting_ammo - 1, "the allowed shot consumes a round")
 
 	_free_fixture(fixture)
@@ -561,7 +579,7 @@ func _test_semi_auto_input() -> void:
 	_free_fixture(fixture)
 
 
-func _new_fixture(weapon_count := 1) -> Dictionary:
+func _new_fixture(weapon_count := 1, with_floor := false) -> Dictionary:
 	var player := PLAYER_SCENE.instantiate()
 	var manager := player.get_node(
 		"GunViewport/WeaponHolder/WeaponManager"
@@ -570,7 +588,12 @@ func _new_fixture(weapon_count := 1) -> Dictionary:
 	for _index in weapon_count:
 		scenes.append(PISTOL_SCENE)
 	manager.weapon_scenes = scenes
-	player.set_script(PLAYER_MOVEMENT)
+	var source := ScriptedPlayerInputSource.new()
+	(player as PlayerMovement).input_source = source
+	var floor_body: StaticBody3D = null
+	if with_floor:
+		floor_body = _make_floor()
+		root.add_child(floor_body)
 	root.add_child(player)
 
 	for _frame in 60:
@@ -587,7 +610,24 @@ func _new_fixture(weapon_count := 1) -> Dictionary:
 	manager.state = WeaponManager.State.READY
 	holder._equip_amount = 0.0
 	holder._empty_amount = 0.0
-	return {"player": player, "manager": manager, "holder": holder}
+	return {
+		"player": player,
+		"manager": manager,
+		"holder": holder,
+		"source": source,
+		"floor": floor_body,
+	}
+
+
+func _make_floor() -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var shape_node := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(200.0, 1.0, 200.0)
+	shape_node.shape = box
+	body.add_child(shape_node)
+	body.position = Vector3(0.0, -1.5, 0.0)
+	return body
 
 
 func _free_fixture(fixture: Dictionary) -> void:
@@ -595,7 +635,12 @@ func _free_fixture(fixture: Dictionary) -> void:
 	if is_instance_valid(player):
 		for audio in player.find_children("*", "AudioStreamPlayer", true, false):
 			(audio as AudioStreamPlayer).stop()
+		for audio in player.find_children("*", "AudioStreamPlayer3D", true, false):
+			(audio as AudioStreamPlayer3D).stop()
 		player.free()
+	var floor_body := fixture.get("floor") as Node
+	if is_instance_valid(floor_body):
+		floor_body.free()
 	fixture.clear()
 
 
@@ -619,6 +664,11 @@ func _reset_signal_counters(weapon: Weapon) -> void:
 func _wait_frames(count: int) -> void:
 	for _frame in count:
 		await process_frame
+
+
+func _wait_physics_frames(count: int) -> void:
+	for _frame in count:
+		await physics_frame
 
 
 func _check(condition: bool, description: String) -> void:

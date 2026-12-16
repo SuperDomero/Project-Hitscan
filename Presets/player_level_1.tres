@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="PlayerPreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/PlayerPreset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+slide_steer_speed = 20.0
+bunny_hop_camera_fov_kick = 10.0
+push_ignore_mass = 1.0
+slide_capsule_height = 0.3
+slide_camera_roll_degrees = 15.0
+landing_camera_kick_damping = 12.0

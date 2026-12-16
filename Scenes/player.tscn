@@ -14,6 +14,9 @@
 [ext_resource type="Script" uid="uid://xw0ass5gckxw" path="res://Scripts/WeaponManager.gd" id="12_wmgr"]
 [ext_resource type="Script" uid="uid://dibbu87vsu6cn" path="res://Scripts/WeaponHUD.gd" id="13_whud"]
 [ext_resource type="Script" uid="uid://hgkckce5s4vn" path="res://Scripts/CameraRecoil.gd" id="14_recoil"]
+[ext_resource type="Script" uid="uid://o8m1svubbjme" path="res://Scripts/PlayerMovement.gd" id="3_plmv"]
+[ext_resource type="Script" path="res://Scripts/PlayerCamera.gd" id="15_pcam"]
+[ext_resource type="Resource" path="res://Presets/player_default.tres" id="16_prst"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_dy670"]
 
@@ -46,6 +49,8 @@ size = Vector3(0.02, 0.02, 1)
 viewport_path = NodePath("GunViewport")
 
 [node name="Player" type="CharacterBody3D" unique_id=1002749477]
+script = ExtResource("3_plmv")
+preset = ExtResource("16_prst")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=336056233]
 shape = SubResource("CapsuleShape3D_dy670")
@@ -55,8 +60,13 @@ debug_color = Color(0.9490196, 0, 0.58431375, 1)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 script = ExtResource("3_plk01")
 
-[node name="RecoilPivot" type="Node3D" parent="Camera holder" unique_id=1218514723]
+[node name="PlayerCamera" type="Node" parent="Camera holder" node_paths=PackedStringArray("player")]
+script = ExtResource("15_pcam")
+player = NodePath("../..")
+
+[node name="RecoilPivot" type="Node3D" parent="Camera holder" unique_id=1218514723 node_paths=PackedStringArray("weapon_manager")]
 script = ExtResource("14_recoil")
+weapon_manager = NodePath("../../GunViewport/WeaponHolder/WeaponManager")
 
 [node name="Camera3D" type="Camera3D" parent="Camera holder/RecoilPivot" unique_id=649427327]
 cull_mask = 1048569
@@ -65,7 +75,7 @@ cull_mask = 1048569
 doppler_tracking = 2
 current = true
 
-[node name="Speed lines" type="GPUParticles3D" parent="Camera holder" unique_id=1766678245]
+[node name="Speed lines" type="GPUParticles3D" parent="Camera holder" unique_id=1766678245 node_paths=PackedStringArray("player", "camera_holder")]
 material_override = SubResource("StandardMaterial3D_gymyn")
 emitting = false
 amount = 12
@@ -74,10 +84,12 @@ fixed_fps = 60
 process_material = SubResource("ParticleProcessMaterial_pu2lt")
 draw_pass_1 = SubResource("BoxMesh_gymyn")
 script = ExtResource("9_slpt")
-max_amount_ratio = 3.0
+player = NodePath("../..")
+camera_holder = NodePath("..")
 
-[node name="PlayerSounds" type="Node" parent="." unique_id=1948203561]
+[node name="PlayerSounds" type="Node" parent="." unique_id=1948203561 node_paths=PackedStringArray("player")]
 script = ExtResource("4_sndscr")
+player = NodePath("..")
 
 [node name="PlayerSoundSource" type="AudioStreamPlayer3D" parent="." unique_id=1622827694]
 stream = ExtResource("4_snd01")
@@ -109,13 +121,17 @@ size = Vector2i(1920, 1080)
 scaling_3d_mode = 0
 scaling_3d_scale = 1.0
 
-[node name="WeaponHolder" type="Node3D" parent="GunViewport" unique_id=1907352804]
+[node name="WeaponHolder" type="Node3D" parent="GunViewport" unique_id=1907352804 node_paths=PackedStringArray("player", "weapon_manager")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, -0.3, -0.5)
 script = ExtResource("8_f1ek2")
+player = NodePath("../..")
+weapon_manager = NodePath("WeaponManager")
 
-[node name="WeaponManager" type="Node" parent="GunViewport/WeaponHolder" unique_id=1135227648]
+[node name="WeaponManager" type="Node" parent="GunViewport/WeaponHolder" unique_id=1135227648 node_paths=PackedStringArray("player", "weapon_holder")]
 script = ExtResource("12_wmgr")
 weapon_scenes = Array[PackedScene]([ExtResource("2_8erm5")])
+player = NodePath("../../..")
+weapon_holder = NodePath("..")
 
 [node name="Camera3D" type="Camera3D" parent="GunViewport" unique_id=1447205609]
 cull_mask = 1047556
@@ -148,7 +164,7 @@ grow_horizontal = 2
 grow_vertical = 2
 texture = ExtResource("11_gymyn")
 
-[node name="Ammo" type="Label" parent="HUD" unique_id=1038478512]
+[node name="Ammo" type="Label" parent="HUD" unique_id=1038478512 node_paths=PackedStringArray("weapon_manager")]
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
@@ -161,6 +177,7 @@ grow_vertical = 0
 theme_override_font_sizes/font_size = 32
 text = "8 / 8"
 script = ExtResource("13_whud")
+weapon_manager = NodePath("../../GunViewport/WeaponHolder/WeaponManager")
 
 [node name="GunViewport" type="TextureRect" parent="HUD" unique_id=1512034599]
 layout_mode = 1

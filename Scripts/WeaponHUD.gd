@@ -1,13 +1,13 @@
 class_name WeaponHUD
 extends Label
 
-@export var weapon_manager_path: NodePath = ^"../../GunViewport/WeaponHolder/WeaponManager"
+@export var weapon_manager: WeaponManager
 
 var _manager: WeaponManager
 
 
 func _ready() -> void:
-	_manager = get_node_or_null(weapon_manager_path) as WeaponManager
+	_manager = weapon_manager
 	if _manager == null:
 		push_warning("%s could not find a WeaponManager." % name)
 		return

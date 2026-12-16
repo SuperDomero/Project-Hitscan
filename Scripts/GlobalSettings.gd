@@ -6,6 +6,7 @@ static var pointer_locked := false
 static var mouse_sensitivity: float = 0.0025
 static var invert_mouse_y := false
 static var field_of_view: float = 80.0
+static var pitch_limit_degrees: float = 89.0
 
 ## Two-frame mouse smoothing: each raw delta is applied half this frame and half
 ## next frame. This preserves total sensitivity while softening per-frame spikes.

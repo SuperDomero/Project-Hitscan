@@ -1,11 +1,9 @@
 class_name CameraRecoil
 extends Node3D
 
-@export var weapon_manager_path: NodePath = ^"../../GunViewport/WeaponHolder/WeaponManager"
+@export var weapon_manager: WeaponManager
 
-@onready var _manager: WeaponManager = get_node_or_null(
-	weapon_manager_path
-) as WeaponManager
+@onready var _manager: WeaponManager = weapon_manager
 
 var _recoil := Vector2.ZERO
 var _kick_start := Vector2.ZERO
